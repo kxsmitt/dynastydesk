@@ -2838,7 +2838,8 @@ function engagementData() {
   const weeks = [];      // every completed week, in order
   const fr = {};         // franchise -> totals per season ("all" = every season)
   const T = (oid, yr) => { const f = fr[oid] ||= {}; return f[yr] ||= { weeks: 0, claimsWon: 0, claimsLost: 0, fa: 0, drops: 0, trades: 0, partners: new Set(), activeWeeks: new Set(), dead: 0, slots: 0, act: 0, opt: 0, last: 0 }; };
-  const bump = (oid, yr, fn) => { fn(T(oid, yr)); fn(T(oid, "all")); };
+  const curYear = M.cur.year;
+  const bump = (oid, yr, fn) => { fn(T(oid, yr)); fn(T(oid, "all")); if (yr < curYear) fn(T(oid, "prior")); };
   for (const s of M.seasons) {
     const thru = s.lastDone === 99 ? 18 : s.lastDone;
     for (let w = 1; w <= Math.min(18, thru); w++) {
@@ -2928,8 +2929,18 @@ function viewEngagement() {
   const D = engagementData();
   if (!D.weeks.length) return `<div class="section-h"><div><h2>Engagement</h2></div></div><div class="panel"><p class="muted" style="margin:0">Engagement tracking starts once week 1 is in the books.</p></div>`;
   const seasons = [...new Set(D.weeks.map(w => w.y))];
-  const scope = STATE.engScope && (STATE.engScope === "all" || seasons.includes(+STATE.engScope)) ? STATE.engScope : "all";
-  const rows = engagementTable(D, scope === "all" ? "all" : +scope);
+  const scope = M.cur.year;
+  // Current season, with past seasons counted in: 65% this season, 35% every earlier season on Sleeper
+  let rows = engagementTable(D, scope);
+  if (!rows.length) rows = engagementTable(D, "all");
+  const prior = engagementTable(D, "prior");
+  for (const r of rows) {
+    const p = prior.find(x => x.oid === r.oid);
+    if (!p) { r.blend = false; continue; }
+    r.parts = [...r.parts.map(x => ({ ...x, v: x.v * 0.65 })), { lbl: "Past seasons", v: 0.35 * (p.score - 50) }];
+    r.score = Math.max(1, Math.min(99, Math.round(50 + sum(r.parts.map(x => x.v))))); r.blend = true; r.priorScore = p.score;
+  }
+  rows.sort((a, b) => b.score - a.score);
 
   // league totals by season
   const bySeason = seasons.map(y => {
@@ -2966,7 +2977,6 @@ function viewEngagement() {
   </tbody></table></div>`;
 
   // team table
-  const tabs = ["all", ...seasons.map(String)].map(k => `<button class="btn" type="button" data-eng="${k}" aria-pressed="${String(scope) === k}">${k === "all" ? "All seasons" : k}</button>`).join("");
   const idle = r => r.daysIdle == null ? "–" : r.daysIdle === 0 ? "today" : r.daysIdle === 1 ? "1 day ago" : `${r.daysIdle} days ago`;
   const teamTbl = `<div class="tbl-wrap"><table class="engt"><thead><tr><th class="n">#</th><th>Team</th><th>Score</th><th class="n">Moves / wk</th><th class="n">Claims won–lost</th><th class="n">FA adds</th><th class="n">Trades (partners)</th><th class="n">Dead slots</th><th class="n">Active weeks</th><th>Last move</th></tr></thead><tbody>
     ${rows.map((r, i) => `<tr><td class="n">${i + 1}</td><td>${teamCell(r.oid)}<span class="pill eng-l l-${r.label.toLowerCase().replace(/[^a-z]+/g, "-")}">${r.label}</span></td>
@@ -2982,9 +2992,9 @@ function viewEngagement() {
     <p class="recap-lead" style="margin-top:0">${esc(lead)}</p>
     <div class="stack" style="gap:34px;margin-top:18px">
       ${section("eng-pulse", "League Pulse", "Every waiver claim, free-agent add and trade, week by week", pulse + seasonTbl)}
-      ${section("eng-teams", "Who's Showing Up", "Engagement score by team, 50 = league average", `<div class="jump" style="margin-bottom:12px">${tabs}</div>${roast ? `<p class="tquip" style="margin:0 0 12px">${esc(roast)}</p>` : ""}${teamTbl}`)}
+      ${section("eng-teams", "Who's Showing Up", `${M.cur.year} season · 50 = league average${prior.length ? " · past seasons count for 35%" : ""}`, `${roast ? `<p class="tquip" style="margin:0 0 12px">${esc(roast)}</p>` : ""}${teamTbl}`)}
       <details class="pw-method"><summary>How engagement is scored</summary><div class="note">
-        <p>Every team is compared with the rest of the league, and the score blends four things. Nobody gets a pass for being out of contention: this is dynasty, moves should be made.</p>
+        <p>The table shows this season's numbers. The score is 65% this season and 35% every earlier season on Sleeper, so a team's history counts but recent effort matters most (the "Past seasons" chip). Within each, every team is compared with the rest of the league on four things. Nobody gets a pass for being out of contention: this is dynasty, moves should be made.</p>
         <ul>
           <li><b>Roster activity (35%)</b>: waiver claims, won or lost, plus free-agent adds, per week played. A lost claim still counts, since it shows effort.</li>
           <li><b>Lineup care (35%)</b>: mostly how many starting slots scored zero each week (an empty slot, or a starter who was on a bye, inactive or ruled out), plus a smaller credit for how close lineups came to the best possible score.</li>
