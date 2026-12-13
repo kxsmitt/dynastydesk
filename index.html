@@ -12,6 +12,7 @@
 :root{
   --bg:#eef1f5; --surface:#ffffff; --surface-2:#f6f8fb; --line:#d6dce6; --fg:#121826; --muted:#5a6477;
   --accent:#b55f07; --accent-soft:#f6e3cc; --win:#1d8455; --loss:#c03645; --live:#d9480f;
+  --c-wv:#c2700f; --c-fail:#b9c0cc; --c-fa:#2f6fb5; --c-tr:#7a4bb3;
   --display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;
   --body:"Barlow","Segoe UI",system-ui,sans-serif;
   --story:"Newsreader",Georgia,"Times New Roman",serif;
@@ -21,10 +22,10 @@
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0d1320; --surface:#151d2d; --surface-2:#1b2537; --line:#283550; --fg:#ebe7dc; --muted:#8e97ab;
-  --accent:#f2a93b; --accent-soft:#3a2c17; --win:#4cc38a; --loss:#ef6b75; --live:#ff7a3d; color-scheme:dark}}
+  --accent:#f2a93b; --accent-soft:#3a2c17; --win:#4cc38a; --loss:#ef6b75; --live:#ff7a3d; --c-wv:#f2a93b; --c-fail:#4a556d; --c-fa:#6fa3e8; --c-tr:#b490f0; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0d1320; --surface:#151d2d; --surface-2:#1b2537; --line:#283550; --fg:#ebe7dc; --muted:#8e97ab;
-  --accent:#f2a93b; --accent-soft:#3a2c17; --win:#4cc38a; --loss:#ef6b75; --live:#ff7a3d; color-scheme:dark}
+  --accent:#f2a93b; --accent-soft:#3a2c17; --win:#4cc38a; --loss:#ef6b75; --live:#ff7a3d; --c-wv:#f2a93b; --c-fail:#4a556d; --c-fa:#6fa3e8; --c-tr:#b490f0; color-scheme:dark}
 
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -56,7 +57,7 @@ a.brand:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 .btn:focus-visible,.tab:focus-visible,summary:focus-visible,th button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 nav.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex-basis:100%}
 nav.tabs::-webkit-scrollbar{display:none}
-.tab{appearance:none;border:0;background:none;padding:10px 14px 12px;font:800 17px/1 var(--display);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+.tab{appearance:none;border:0;background:none;padding:10px 12px 12px;font:800 16px/1 var(--display);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
 .tab[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
 
 main{padding-block:24px 48px}
@@ -560,6 +561,20 @@ details.pw-method li{margin-bottom:6px}
 @keyframes bkin{from{transform:translateY(-6px);opacity:0}to{transform:none;opacity:1}}
 @media (max-width:640px){.bk-in{flex-wrap:wrap}.tweet{flex-basis:100%;order:3}.bk-x{margin-left:auto}}
 @media (prefers-reduced-motion:reduce){.breaking{animation:none}}
+/* engagement */
+.engt td{vertical-align:middle}
+.engt td:nth-child(3){min-width:250px}
+.engt .teamcell{display:inline-flex}
+.eng-l{font-size:9.5px;margin-left:8px;vertical-align:middle}
+.l-waiver-hawk,.l-grinder,.l-trade-machine{color:var(--win);border-color:var(--win)}
+.l-ghost,.l-checked-out,.l-lineup-arsonist{color:var(--loss);border-color:var(--loss)}
+.l-coasting{color:var(--accent);border-color:var(--accent)}
+.eng-score{display:flex;align-items:center;gap:8px}
+.eng-score b{font-size:18px;min-width:24px}
+.eng-why{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.eng-why span{font-size:10.5px;padding:1px 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.eng-why span.up{color:var(--win);border-color:color-mix(in srgb,var(--win) 50%,var(--line))}
+.eng-why span.dn{color:var(--loss);border-color:color-mix(in srgb,var(--loss) 50%,var(--line))}
 /* landing gate */
 body.locked .top, body.locked footer{display:none}
 .gate{min-height:calc(100vh - 40px);display:grid;place-items:center;padding-block:40px}
@@ -601,6 +616,7 @@ body.locked .top, body.locked footer{display:none}
       <button class="tab" role="tab" data-v="dynasty" type="button">Dynasty</button>
       <button class="tab" role="tab" data-v="draft" type="button">Draft</button>
       <button class="tab" role="tab" data-v="history" type="button">History</button>
+      <button class="tab" role="tab" data-v="engagement" type="button">Engagement</button>
     </nav>
   </div>
   <div class="ticker" id="ticker" hidden></div>
@@ -2814,6 +2830,172 @@ function viewPower() {
     </div></details>`;
 }
 
+/* ---------------- engagement ----------------
+   Built from what Sleeper exposes: completed and failed waiver claims, free-agent adds, drops, trades,
+   and each week's final starting lineup. Compiles across every season on Sleeper. No allowances for
+   tanking or contention: in dynasty, moves should be made. */
+function engagementData() {
+  const weeks = [];      // every completed week, in order
+  const fr = {};         // franchise -> totals per season ("all" = every season)
+  const T = (oid, yr) => { const f = fr[oid] ||= {}; return f[yr] ||= { weeks: 0, claimsWon: 0, claimsLost: 0, fa: 0, drops: 0, trades: 0, partners: new Set(), activeWeeks: new Set(), dead: 0, slots: 0, act: 0, opt: 0, last: 0 }; };
+  const bump = (oid, yr, fn) => { fn(T(oid, yr)); fn(T(oid, "all")); };
+  for (const s of M.seasons) {
+    const thru = s.lastDone === 99 ? 18 : s.lastDone;
+    for (let w = 1; w <= Math.min(18, thru); w++) {
+      const entries = (s.raw.weeks[w] || []).filter(e => e.matchup_id != null);
+      if (!entries.some(e => ptsOf(e) > 0)) continue;
+      const wk = { y: s.year, w, waivers: 0, failed: 0, fa: 0, trades: 0 };
+      weeks.push(wk);
+      for (const e of entries) {
+        const oid = s.ownerOf[e.roster_id]; if (!oid) continue;
+        const st = e.starters || [], sp = e.starters_points || [];
+        // a "dead" starter: empty slot, or a starter who scored exactly zero (bye, inactive or ruled out)
+        const dead = st.filter((pid, i) => !pid || pid === "0" || !(+(sp[i] ?? e.players_points?.[pid] ?? 0))).length;
+        const opt = optimalPts(s.slots, e.players || [], e.players_points || {});
+        bump(oid, s.year, t => { t.weeks++; t.dead += dead; t.slots += st.length; t.act += ptsOf(e); t.opt += Math.max(opt, ptsOf(e)); });
+      }
+    }
+    for (const [wkKey, list] of Object.entries(s.raw.tx)) {
+      const w = +wkKey, wk = weeks.find(x => x.y === s.year && x.w === w);
+      for (const t of list || []) {
+        const rids = t.roster_ids || [], when = t.status_updated || t.created || 0;
+        if (t.type === "trade" && t.status === "complete") {
+          if (wk) wk.trades++;
+          for (const r of rids) { const oid = s.ownerOf[r]; if (!oid) continue; bump(oid, s.year, x => { x.trades++; for (const o of rids) if (o !== r && s.ownerOf[o]) x.partners.add(s.ownerOf[o]); x.activeWeeks.add(`${s.year}-${w}`); x.last = Math.max(x.last, when); }); }
+        } else if (t.type === "waiver" || t.type === "free_agent") {
+          const r = rids[0], oid = s.ownerOf[r]; if (!oid) continue;
+          const won = t.status === "complete", adds = Object.keys(t.adds || {}).length, drops = Object.keys(t.drops || {}).length;
+          if (t.type === "waiver") { if (wk) { if (won) wk.waivers++; else wk.failed++; } bump(oid, s.year, x => { if (won) x.claimsWon++; else x.claimsLost++; }); }
+          else if (won) { if (wk && adds) wk.fa++; bump(oid, s.year, x => { x.fa += adds ? 1 : 0; }); }
+          if (won || t.type === "waiver") bump(oid, s.year, x => { if (won) x.drops += drops; x.activeWeeks.add(`${s.year}-${w}`); x.last = Math.max(x.last, when); });
+        }
+      }
+    }
+  }
+  return { weeks, fr };
+}
+
+function engagementTable(D, scope) {
+  const rows = Object.entries(D.fr).map(([oid, f]) => ({ oid, ...(f[scope] || null) })).filter(r => r.weeks);
+  if (!rows.length) return [];
+  for (const r of rows) {
+    r.moves = r.claimsWon + r.claimsLost + r.fa;
+    r.movesPw = r.moves / r.weeks;
+    r.deadPw = r.dead / r.weeks;
+    r.eff = r.opt ? r.act / r.opt : 1;
+    r.consist = r.activeWeeks.size / r.weeks;
+    r.nPartners = r.partners.size;
+    r.tradeScore = r.trades + 0.5 * r.nPartners;
+  }
+  const z = f => { const v = rows.map(f), m = mean(v), s = sd(v) || 1; return r => (f(r) - m) / s; };
+  const zA = z(r => r.movesPw), zDead = z(r => -r.deadPw), zEff = z(r => r.eff), zC = z(r => r.consist), zT = z(r => r.tradeScore);
+  const parts = [["Roster activity", 0.35, zA], ["Lineup care", 0.35, r => 0.75 * zDead(r) + 0.25 * zEff(r)], ["Consistency", 0.2, zC], ["Trading", 0.1, zT]];
+  for (const r of rows) {
+    r.parts = parts.map(([lbl, w, f]) => ({ lbl, v: 15 * w * f(r) }));
+    r.score = Math.max(1, Math.min(99, Math.round(50 + sum(r.parts.map(p => p.v)))));
+    r.daysIdle = r.last ? Math.floor((Date.now() - r.last) / 864e5) : null;
+  }
+  rows.sort((a, b) => b.score - a.score);
+  const top = f => rows.reduce((a, b) => f(b) > f(a) ? b : a);
+  const hawk = top(r => r.movesPw), dealer = top(r => r.tradeScore), arsonist = top(r => r.deadPw);
+  const inSeason = M.cur.lastDone !== 99;
+  for (const r of rows) {
+    r.label = inSeason && r.daysIdle != null && r.daysIdle >= 21 ? `Ghost` :
+      r === hawk && r.movesPw > 0 ? "Waiver Hawk" : r === dealer && r.trades > 0 ? "Trade Machine" : r === arsonist && r.deadPw > 0.3 ? "Lineup Arsonist" :
+      r.score >= 65 ? "Grinder" : r.score >= 45 ? "Steady" : r.score >= 35 ? "Coasting" : "Checked Out";
+  }
+  return rows;
+}
+
+const ENG_ROAST = {
+  hi: [
+    T => `${T} treats the waiver wire like a second job. Somebody check if this manager has a day job.`,
+    T => `${T} refreshes the app more than their email. Dedication or a cry for help, the jury's out.`,
+    T => `${T} is the reason waiver claims process at all. The league should name the wire after them.`
+  ],
+  lo: [
+    T => `${T} has the engagement of a screensaver. The lineup sets itself mostly out of pity.`,
+    T => `${T} last touched this roster around the time gas was cheap. Moves should be made.`,
+    T => `If ${T} were any less active, Sleeper would mark the team as abandoned.`
+  ],
+  dead: [
+    (T, n) => `${T} has started ${n} dead lineup slots. That's not strategy, that's an empty chair with a jersey on it.`,
+    (T, n) => `${n} starters who scored zero for ${T}. Byes are posted in advance, for the record.`
+  ]
+};
+
+function viewEngagement() {
+  const D = engagementData();
+  if (!D.weeks.length) return `<div class="section-h"><div><h2>Engagement</h2></div></div><div class="panel"><p class="muted" style="margin:0">Engagement tracking starts once week 1 is in the books.</p></div>`;
+  const seasons = [...new Set(D.weeks.map(w => w.y))];
+  const scope = STATE.engScope && (STATE.engScope === "all" || seasons.includes(+STATE.engScope)) ? STATE.engScope : "all";
+  const rows = engagementTable(D, scope === "all" ? "all" : +scope);
+
+  // league totals by season
+  const bySeason = seasons.map(y => {
+    const ws = D.weeks.filter(w => w.y === y), teams = Object.values(D.fr).map(f => f[y]).filter(Boolean);
+    const moves = sum(ws.map(w => w.waivers + w.failed + w.fa)), trades = sum(ws.map(w => w.trades));
+    const dead = sum(teams.map(t => t.dead)), tw = sum(teams.map(t => t.weeks));
+    return { y, weeks: ws.length, moves, trades, perTeamWk: tw ? moves / tw : 0, deadPct: sum(teams.map(t => t.slots)) ? dead / sum(teams.map(t => t.slots)) : 0, busiest: ws.reduce((a, b) => (b.waivers + b.failed + b.fa + b.trades) > (a.waivers + a.failed + a.fa + a.trades) ? b : a, ws[0]) };
+  });
+  const cur = bySeason[bySeason.length - 1], prevS = bySeason[bySeason.length - 2];
+  const sameWeeks = prevS ? D.weeks.filter(w => w.y === prevS.y && w.w <= cur.weeks) : [];
+  const prevPace = sameWeeks.length ? sum(sameWeeks.map(w => w.waivers + w.failed + w.fa + w.trades)) : null, curTot = cur.moves + cur.trades;
+  const pace = prevPace ? (curTot - prevPace) / prevPace : null;
+
+  // pulse chart: every week across every season
+  const Wd = 760, H = 250, L = 34, R = 10, Tp = 12, B = 40;
+  const n = D.weeks.length, bw = (Wd - L - R) / n, tot = w => w.waivers + w.failed + w.fa + w.trades;
+  const maxV = Math.max(4, ...D.weeks.map(tot)), Y = v => Tp + (1 - v / maxV) * (H - Tp - B);
+  const ticks = []; const stp = maxV > 40 ? 10 : maxV > 16 ? 5 : 2; for (let v = 0; v <= maxV; v += stp) ticks.push(v);
+  const cats = [["waivers", "Waiver claims won", "var(--c-wv)"], ["failed", "Claims lost", "var(--c-fail)"], ["fa", "Free-agent adds", "var(--c-fa)"], ["trades", "Trades", "var(--c-tr)"]];
+  const bars = D.weeks.map((w, i) => {
+    let y0 = Y(0); const x = L + i * bw + 1, wd = Math.max(1, bw - 2);
+    const segs = cats.map(([k, , c]) => { const v = w[k]; if (!v) return ""; const h = Y(0) - Y(v); y0 -= h; return `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${wd.toFixed(1)}" height="${Math.max(0, h - 1).toFixed(1)}" fill="${c}"/>`; }).join("");
+    return `<g>${segs}<rect x="${(L + i * bw).toFixed(1)}" y="${Tp}" width="${bw.toFixed(1)}" height="${H - Tp - B}" fill="transparent"><title>${w.y} week ${w.w}: ${w.waivers} claims won, ${w.failed} lost, ${w.fa} free-agent adds, ${w.trades} trades</title></rect></g>`;
+  }).join("");
+  const sepAndLabels = seasons.map(y => { const idx = D.weeks.findIndex(w => w.y === y), cnt = D.weeks.filter(w => w.y === y).length; const x0 = L + idx * bw; return `${idx ? `<line x1="${x0}" x2="${x0}" y1="${Tp}" y2="${H - B + 4}" stroke="var(--muted)" stroke-dasharray="3 3"/>` : ""}<text x="${x0 + cnt * bw / 2}" y="${H - 8}" text-anchor="middle" style="fill:var(--fg);font-weight:600">${y}</text><text x="${x0 + 2}" y="${H - B + 14}">W1</text>`; }).join("");
+  const pulse = `<div class="panel"><div class="chart-scroll"><svg viewBox="0 0 ${Wd} ${H}" class="wp-big" role="img" aria-label="League moves per week, every season">
+    ${ticks.map(v => `<line x1="${L}" x2="${Wd - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join("")}
+    ${bars}${sepAndLabels}</svg></div>
+    <div class="legend" style="margin-top:8px">${cats.map(([, l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join("")}<span>Hover a week for the counts</span></div></div>`;
+
+  // season totals table
+  const seasonTbl = `<div class="tbl-wrap"><table><thead><tr><th>Season</th><th class="n">Weeks</th><th class="n">Waiver + FA moves</th><th class="n">Trades</th><th class="n">Moves / team / week</th><th class="n">Dead lineup slots</th><th>Busiest week</th></tr></thead><tbody>
+    ${bySeason.map(b => `<tr><td class="mono">${b.y}</td><td class="n">${b.weeks}</td><td class="n">${b.moves}</td><td class="n">${b.trades}</td><td class="n">${fmt(b.perTeamWk, 2)}</td><td class="n">${pct(b.deadPct)}</td><td>${b.busiest ? `Week ${b.busiest.w} (${tot(b.busiest)} moves)` : "–"}</td></tr>`).join("")}
+  </tbody></table></div>`;
+
+  // team table
+  const tabs = ["all", ...seasons.map(String)].map(k => `<button class="btn" type="button" data-eng="${k}" aria-pressed="${String(scope) === k}">${k === "all" ? "All seasons" : k}</button>`).join("");
+  const idle = r => r.daysIdle == null ? "–" : r.daysIdle === 0 ? "today" : r.daysIdle === 1 ? "1 day ago" : `${r.daysIdle} days ago`;
+  const teamTbl = `<div class="tbl-wrap"><table class="engt"><thead><tr><th class="n">#</th><th>Team</th><th>Score</th><th class="n">Moves / wk</th><th class="n">Claims won–lost</th><th class="n">FA adds</th><th class="n">Trades (partners)</th><th class="n">Dead slots</th><th class="n">Active weeks</th><th>Last move</th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr><td class="n">${i + 1}</td><td>${teamCell(r.oid)}<span class="pill eng-l l-${r.label.toLowerCase().replace(/[^a-z]+/g, "-")}">${r.label}</span></td>
+      <td><div class="eng-score"><b class="mono">${r.score}</b><span class="pw-bar"><i style="width:${r.score}%;background:${color(r.oid)}"></i></span></div><div class="eng-why">${r.parts.map(p => `<span class="${p.v >= 1 ? "up" : p.v <= -1 ? "dn" : ""}" title="${p.lbl}">${p.lbl.split(" ")[0]} ${p.v >= 0 ? "+" : "−"}${fmt(Math.abs(p.v))}</span>`).join("")}</div></td>
+      <td class="n">${fmt(r.movesPw, 2)}</td><td class="n">${r.claimsWon}–${r.claimsLost}</td><td class="n">${r.fa}</td><td class="n">${r.trades} (${r.nPartners})</td><td class="n ${r.dead ? "dn" : ""}">${r.dead}</td><td class="n">${pct(r.consist)}</td><td>${idle(r)}</td></tr>`).join("")}
+  </tbody></table></div>`;
+
+  const best = rows[0], worst = rows[rows.length - 1], arson = [...rows].sort((a, b) => b.dead - a.dead)[0];
+  const roast = [fresh(ENG_ROAST.hi, best.oid + scope, teamName(best.oid)), worst !== best ? fresh(ENG_ROAST.lo, worst.oid + scope, teamName(worst.oid)) : "", arson && arson.dead >= 3 && arson !== worst ? fresh(ENG_ROAST.dead, arson.oid + scope, teamName(arson.oid), arson.dead) : ""].filter(Boolean).join(" ");
+  const lead = `${M.cur.year}: ${curTot} moves and trades so far${pace != null ? `, ${pace >= 0 ? "up" : "down"} ${pct(Math.abs(pace))} from ${prevS.y} at the same point` : ""}. ${cur.deadPct > 0 ? `${pct(cur.deadPct)} of starting slots this season scored zero.` : "Not a single dead starting slot this season."}`;
+
+  return `<div class="section-h"><div><div class="eyebrow">${seasons.length > 1 ? `${seasons[0]}–${seasons[seasons.length - 1]}` : seasons[0]} · every season on Sleeper</div><h2>Engagement</h2></div></div>
+    <p class="recap-lead" style="margin-top:0">${esc(lead)}</p>
+    <div class="stack" style="gap:34px;margin-top:18px">
+      ${section("eng-pulse", "League Pulse", "Every waiver claim, free-agent add and trade, week by week", pulse + seasonTbl)}
+      ${section("eng-teams", "Who's Showing Up", "Engagement score by team, 50 = league average", `<div class="jump" style="margin-bottom:12px">${tabs}</div>${roast ? `<p class="tquip" style="margin:0 0 12px">${esc(roast)}</p>` : ""}${teamTbl}`)}
+      <details class="pw-method"><summary>How engagement is scored</summary><div class="note">
+        <p>Every team is compared with the rest of the league, and the score blends four things. Nobody gets a pass for being out of contention: this is dynasty, moves should be made.</p>
+        <ul>
+          <li><b>Roster activity (35%)</b>: waiver claims, won or lost, plus free-agent adds, per week played. A lost claim still counts, since it shows effort.</li>
+          <li><b>Lineup care (35%)</b>: mostly how many starting slots scored zero each week (an empty slot, or a starter who was on a bye, inactive or ruled out), plus a smaller credit for how close lineups came to the best possible score.</li>
+          <li><b>Consistency (20%)</b>: share of weeks with at least one move, so steady attention beats one busy week.</li>
+          <li><b>Trading (10%)</b>: trades made, with extra credit for dealing with more different teams. It's weighted lightly because trades can only happen in a limited window.</li>
+        </ul>
+        <p>Sleeper doesn't share trade offers, chat, app visits or lineup edits, so a manager who checks in daily but never acts will look quieter than they are. Offseason moves aren't counted. A starter who played and genuinely scored zero is counted as dead too, which is rare outside a bad game. "Ghost" means no move in 21+ days during the season.</p>
+      </div></details>
+    </div>`;
+}
+
 /* ---------------- draft pick ledger (shared) ---------------- */
 function picksLedger(s) {
   const first = ["pre_draft", "drafting"].includes(s.league.status) ? +s.year : +s.year + 1;
@@ -3356,7 +3538,7 @@ function render() {
   USED.clear();
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.v === STATE.view)));
   try {
-    app.innerHTML = { gameday: viewGameday, stories: viewStories, outlook: viewOutlook, history: viewHistory, dynasty: viewDynasty, franchises: viewFranchises, draft: viewDraft, power: viewPower }[STATE.view]();
+    app.innerHTML = { gameday: viewGameday, stories: viewStories, outlook: viewOutlook, history: viewHistory, dynasty: viewDynasty, franchises: viewFranchises, draft: viewDraft, power: viewPower, engagement: viewEngagement }[STATE.view]();
   } catch (e) {
     console.error(e);
     app.innerHTML = `<div class="panel err"><h3>This view hit a snag</h3><p class="muted">${esc(e.message)}</p></div>`;
@@ -3487,7 +3669,7 @@ function route() {
   STATE.team = tm ? +tm[1] : null;
   STATE.match = mm ? +mm[2] : null;
   if (mm && M && +mm[1] !== STATE.week) { STATE.week = +mm[1]; refreshGameday(false).then(() => { if (STATE.match != null) render(); }); }
-  STATE.view = tm ? "franchises" : mm ? "gameday" : rm ? "stories" : ["gameday", "stories", "power", "outlook", "history", "dynasty", "franchises", "draft"].includes(v) ? v : "gameday";
+  STATE.view = tm ? "franchises" : mm ? "gameday" : rm ? "stories" : ["gameday", "stories", "power", "outlook", "history", "dynasty", "franchises", "draft", "engagement"].includes(v) ? v : "gameday";
   if (M) { render(); if (prev !== STATE.view + STATE.team + "/" + STATE.match + "/" + STATE.recap) window.scrollTo(0, 0); }
 }
 window.addEventListener("hashchange", route);
@@ -3504,6 +3686,8 @@ $(".brand").addEventListener("click", e => {
 $("#app").addEventListener("click", async e => {
   const wk = e.target.closest("[data-week]");
   if (wk) { STATE.week = +wk.dataset.week; await refreshGameday(false); render(); return; }
+  const en = e.target.closest("[data-eng]");
+  if (en) { STATE.engScope = en.dataset.eng; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   const dr = e.target.closest("[data-draft]");
   if (dr) { STATE.pastDraft = dr.dataset.draft; render(); return; }
   const j = e.target.closest("[data-jump]");
