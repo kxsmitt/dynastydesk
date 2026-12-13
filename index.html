@@ -564,11 +564,12 @@ details.pw-method li{margin-bottom:6px}
 /* engagement */
 .engt td{vertical-align:middle}
 .engt td:nth-child(3){min-width:250px}
-.engt .teamcell{display:inline-flex}
+.engt .teamcell{display:flex}
 .eng-l{font-size:9.5px;margin-left:8px;vertical-align:middle}
-.l-waiver-hawk,.l-grinder,.l-trade-machine{color:var(--win);border-color:var(--win)}
-.l-ghost,.l-checked-out,.l-lineup-arsonist{color:var(--loss);border-color:var(--loss)}
-.l-coasting{color:var(--accent);border-color:var(--accent)}
+.eng-l.good{color:var(--win);border-color:var(--win)}
+.eng-l.bad{color:var(--loss);border-color:var(--loss)}
+.engt td:nth-child(2){min-width:200px}
+.engt td:nth-child(2) .eng-l{display:inline-block;margin:4px 6px 0 0}
 .eng-score{display:flex;align-items:center;gap:8px}
 .eng-score b{font-size:18px;min-width:24px}
 .eng-why{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
@@ -2897,13 +2898,19 @@ function engagementTable(D, scope) {
     r.daysIdle = r.last ? Math.floor((Date.now() - r.last) / 864e5) : null;
   }
   rows.sort((a, b) => b.score - a.score);
-  const top = f => rows.reduce((a, b) => f(b) > f(a) ? b : a);
-  const hawk = top(r => r.movesPw), dealer = top(r => r.tradeScore), arsonist = top(r => r.deadPw);
+  // Badges state a plain fact, and only show when something stands out
+  // a leader badge only goes to an outright leader, never to one of several tied teams
+  const top = f => { const best = rows.reduce((a, b) => f(b) > f(a) ? b : a); return rows.filter(r => f(r) === f(best)).length === 1 ? best : null; };
+  const most = top(r => r.movesPw), trader = top(r => r.trades), dead = top(r => r.dead);
   const inSeason = M.cur.lastDone !== 99;
   for (const r of rows) {
-    r.label = inSeason && r.daysIdle != null && r.daysIdle >= 21 ? `Ghost` :
-      r === hawk && r.movesPw > 0 ? "Waiver Hawk" : r === dealer && r.trades > 0 ? "Trade Machine" : r === arsonist && r.deadPw > 0.3 ? "Lineup Arsonist" :
-      r.score >= 65 ? "Grinder" : r.score >= 45 ? "Steady" : r.score >= 35 ? "Coasting" : "Checked Out";
+    r.badges = [];
+    if (r === most && r.movesPw > 0) r.badges.push({ k: "good", t: "Most moves", why: `${fmt(r.movesPw, 2)} waiver and free-agent moves per week, the most in the league` });
+    if (r === trader && r.trades > 0) r.badges.push({ k: "good", t: "Most trades", why: `${plural(r.trades, "trade")} with ${plural(r.nPartners, "different team")}, the most in the league` });
+    if (r.dead === 0) r.badges.push({ k: "good", t: "No dead slots", why: "Every starting slot scored this season" });
+    else if (r === dead) r.badges.push({ k: "bad", t: "Most dead slots", why: `${r.dead} starting slots scored zero this season, the most in the league` });
+    if (inSeason && r.daysIdle != null && r.daysIdle >= 21) r.badges.push({ k: "bad", t: `No moves in ${r.daysIdle} days`, why: "No waiver claim, pickup or trade in at least three weeks" });
+    if (r.moves === 0 && r.trades === 0) r.badges.push({ k: "bad", t: "Zero moves this season", why: "Not a single waiver claim, pickup or trade" });
   }
   return rows;
 }
@@ -2979,7 +2986,7 @@ function viewEngagement() {
   // team table
   const idle = r => r.daysIdle == null ? "–" : r.daysIdle === 0 ? "today" : r.daysIdle === 1 ? "1 day ago" : `${r.daysIdle} days ago`;
   const teamTbl = `<div class="tbl-wrap"><table class="engt"><thead><tr><th class="n">#</th><th>Team</th><th>Score</th><th class="n">Moves / wk</th><th class="n">Claims won–lost</th><th class="n">FA adds</th><th class="n">Trades (partners)</th><th class="n">Dead slots</th><th class="n">Active weeks</th><th>Last move</th></tr></thead><tbody>
-    ${rows.map((r, i) => `<tr><td class="n">${i + 1}</td><td>${teamCell(r.oid)}<span class="pill eng-l l-${r.label.toLowerCase().replace(/[^a-z]+/g, "-")}">${r.label}</span></td>
+    ${rows.map((r, i) => `<tr><td class="n">${i + 1}</td><td>${teamCell(r.oid)}${r.badges.map(b => `<span class="pill eng-l ${b.k}" title="${esc(b.why)}">${esc(b.t)}</span>`).join("")}</td>
       <td><div class="eng-score"><b class="mono">${r.score}</b><span class="pw-bar"><i style="width:${r.score}%;background:${color(r.oid)}"></i></span></div><div class="eng-why">${r.parts.map(p => `<span class="${p.v >= 1 ? "up" : p.v <= -1 ? "dn" : ""}" title="${p.lbl}">${p.lbl.split(" ")[0]} ${p.v >= 0 ? "+" : "−"}${fmt(Math.abs(p.v))}</span>`).join("")}</div></td>
       <td class="n">${fmt(r.movesPw, 2)}</td><td class="n">${r.claimsWon}–${r.claimsLost}</td><td class="n">${r.fa}</td><td class="n">${r.trades} (${r.nPartners})</td><td class="n ${r.dead ? "dn" : ""}">${r.dead}</td><td class="n">${pct(r.consist)}</td><td>${idle(r)}</td></tr>`).join("")}
   </tbody></table></div>`;
@@ -3001,7 +3008,8 @@ function viewEngagement() {
           <li><b>Consistency (20%)</b>: share of weeks with at least one move, so steady attention beats one busy week.</li>
           <li><b>Trading (10%)</b>: trades made, with extra credit for dealing with more different teams. It's weighted lightly because trades can only happen in a limited window.</li>
         </ul>
-        <p>Sleeper doesn't share trade offers, chat, app visits or lineup edits, so a manager who checks in daily but never acts will look quieter than they are. Offseason moves aren't counted. A starter who played and genuinely scored zero is counted as dead too, which is rare outside a bad game. "Ghost" means no move in 21+ days during the season.</p>
+        <p>Sleeper doesn't share trade offers, chat, app visits or lineup edits, so a manager who checks in daily but never acts will look quieter than they are. Offseason moves aren't counted. A starter who played and genuinely scored zero is counted as dead too, which is rare outside a bad game.</p>
+        <p><b>Badges</b> only appear when something stands out, and each one says exactly why (hover it for the numbers): <b>Most moves</b> and <b>Most trades</b> go to the outright league leader this season (no badge if teams are tied); <b>No dead slots</b> means every starting slot scored; <b>Most dead slots</b> goes to the team with the most zero-point starters; <b>No moves in N days</b> appears after three weeks without a claim, pickup or trade; <b>Zero moves this season</b> is what it sounds like.</p>
       </div></details>
     </div>`;
 }
