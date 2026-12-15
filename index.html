@@ -1068,12 +1068,26 @@ async function gamedayModel(season, week, { fresh = false } = {}) {
   }
   const by = {};
   for (const s of Object.values(sides)) if (s.mid != null) (by[s.mid] ||= []).push(s);
-  const matchups = Object.values(by).filter(p => p.length === 2).map(([a, b]) => {
+  let matchups = Object.values(by).filter(p => p.length === 2).map(([a, b]) => {
     const v = a.v + b.v;
     const pA = v > 0.01 ? Phi((a.final - b.final) / Math.sqrt(v)) : (a.pts > b.pts ? 1 : a.pts < b.pts ? 0 : 0.5);
     return { a, b, pA };
   });
-  return { week, matchups, sides, anyLive, isPast, hasProj: Object.keys(proj).length > 0, hasSched: !!teamStatus && !isPast };
+  // Playoff weeks: Sleeper's matchup feed can carry placeholder pairings before the bracket is set,
+  // so only show games that are actually in the winners or consolation bracket for this round.
+  let playoffPending = false;
+  if (week >= season.pws) {
+    if (!isPast) {
+      const base2 = `${API}/league/${season.league.league_id}`;
+      const [wb, lb] = await Promise.all([getJSON(`${base2}/winners_bracket`, { ttl: 2 * MIN, optional: true }), getJSON(`${base2}/losers_bracket`, { ttl: 2 * MIN, optional: true })]);
+      if (wb) season.raw.wb = wb; if (lb) season.raw.lb = lb;
+    }
+    const round = week - season.pws + 1;
+    const games = [...(season.raw.wb || []).map(g => ({ ...g, kind: "W" })), ...(season.raw.lb || []).map(g => ({ ...g, kind: "L" }))].filter(g => g.r === round && g.t1 && g.t2);
+    matchups = matchups.filter(mu => { const g = games.find(g => (g.t1 === mu.a.rid && g.t2 === mu.b.rid) || (g.t1 === mu.b.rid && g.t2 === mu.a.rid)); if (g) mu.bracket = g.kind; return !!g; });
+    playoffPending = !matchups.length;
+  }
+  return { week, matchups, sides, anyLive, isPast, playoffPending, hasProj: Object.keys(proj).length > 0, hasSched: !!teamStatus && !isPast };
 }
 
 /* ---------------- playoff odds (Monte Carlo) ---------------- */
@@ -1479,7 +1493,7 @@ function viewGameday() {
   const projNote = gd.isPast ? "" : `<p class="note">Projected finals use ${gd.hasProj ? "Sleeper's weekly player projections scored with your league's settings" : "each player's season average (projections unavailable)"}${gd.hasSched ? " and live NFL game status" : ""}. Win odds are an estimate, not gospel.</p>`;
   return `<div class="section-h"><div><div class="eyebrow">${s.year} season · Week ${gd.week} · ${label}</div><h2>${gd.isPast ? "The Final Whistle" : gd.anyLive ? "Live From the League" : "This Week's Slate"}</h2></div><div class="weeks" role="group" aria-label="Week">${wkBtns}</div></div>
   ${gd.isPast && gd.matchups.length ? `<a class="teaser slim" href="#recap-${gd.week}"><div><div class="eyebrow">Week ${gd.week} in review</div><b>Swing charts, upsets, blowouts and awards</b></div><span class="teaser-cta">Watch the tape <span aria-hidden="true">→</span></span></a>` : ""}
-  ${gd.matchups.length ? `<div class="grid g2">${cards}</div>${projNote}` : `<div class="panel"><h3>No matchups yet</h3><p class="muted">Sleeper hasn't posted matchups for week ${gd.week}. ${s.league.status !== "in_season" ? "The league isn't in season right now; check History and Dynasty." : ""}</p></div>`}`;
+  ${gd.matchups.length ? `<div class="grid g2">${cards}</div>${projNote}` : gd.playoffPending ? `<div class="panel"><h3>Playoff matchups aren't set yet</h3><p class="muted">Sleeper hasn't filled in the week ${gd.week} playoff bracket yet. Matchups will show here as soon as it does. In the meantime, the Draft and Power Rankings tabs have the projected picture.</p></div>` : `<div class="panel"><h3>No matchups yet</h3><p class="muted">Sleeper hasn't posted matchups for week ${gd.week}. ${s.league.status !== "in_season" ? "The league isn't in season right now; check History and Dynasty." : ""}</p></div>`}`;
 }
 
 function matchupCard(mu, s, gd) {
